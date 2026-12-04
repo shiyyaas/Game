@@ -93,3 +93,6 @@ dialog input{accent-color:var(--red)}
 .camera-feedback p{grid-column:1/-1;font-size:13px}
 #camera-action{font-size:12px;font-weight:700;color:#a2e5be}
 @media(max-width:760px){.layout.webcam-layout{grid-template-columns:1fr}.webcam-layout .panel{grid-row:1}.camera-screen{max-height:44vh}.webcam-layout .stage{height:clamp(300px,52vw,420px)}}
+
+.camera-help{padding:7px 0 0;border-top:1px solid var(--border)}
+.camera-help strong{color:#f5f3f4}

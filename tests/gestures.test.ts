@@ -16,6 +16,7 @@ const neutral = ():Landmark[] => {
 }
 function sequence() {
   const detector = new Gestures()
+  detector.controls = 'detailed'
   let at = 0
   const frame = (edit?:(p:Landmark[])=>void, gap=33) => {
     const points = neutral()
@@ -87,6 +88,7 @@ test('leg-only motion is ignored in upper-body camera mode',()=>{
 
 function partial(visible:number[]) {
   const detector = new Gestures()
+  detector.controls = 'detailed'
   let at = 0
   return { frame(edit?:(p:Landmark[])=>void) {
     const points = neutral()
@@ -128,9 +130,45 @@ test('one visible arm can guard and shoulders alone can duck',()=>{
 
 test('a late result maintains tracking without emitting an attack',()=>{
   const detector = new Gestures()
+  detector.controls = 'detailed'
   for(let at=0;at<=1400;at+=33) detector.process({points:neutral(),aspect:4/3,at})
   const points = neutral()
   jab(points)
   assert.deepEqual(detector.process({points,aspect:4/3,at:1430},false),[])
   assert.ok(detector.confidence > .9)
+})
+
+test('easy mode accepts a short forward punch from either hand once per extension',()=>{
+  for (const [joint,elbow,otherArm] of [[15,13,[12,14,16]],[16,14,[11,13,15]]] as const) {
+    const detector = new Gestures()
+    let time = 0
+    const frame = (z:number) => {
+      const points = neutral()
+      for (const index of otherArm) points[index].visibility = 0
+      points[joint].z = z
+      points[elbow].z = -.018
+      return detector.process({points,at:time+=33,aspect:4/3})
+    }
+    for(let i=0;i<3;i++) assert.deepEqual(frame(-.034),[])
+    assert.equal(action(frame(-.082)),'jab')
+    for(let i=0;i<8;i++) assert.deepEqual(frame(-.082),[])
+    for(let i=0;i<4;i++) assert.deepEqual(frame(-.034),[])
+    assert.equal(action(frame(-.082)),'jab')
+  }
+})
+
+test('easy mode moves with a small shoulder shift and guards with one raised hand',()=>{
+  for (const expected of ['left','highGuard','duck']) {
+    const detector = new Gestures()
+    detector.process({points:neutral(),at:33,aspect:4/3})
+    let events:ReturnType<Gestures['process']> = []
+    for(let at=66;at<=165;at+=33) {
+      const points = neutral()
+      if (expected === 'left') for (const i of [11,12,13,14,15,16]) points[i].x+=.054
+      if (expected === 'highGuard') points[15].y-=.054
+      if (expected === 'duck') for (const i of [11,12,13,14,15,16]) points[i].y+=.055
+      events.push(...detector.process({points,at,aspect:4/3}))
+    }
+    assert.equal(action(events),expected)
+  }
 })

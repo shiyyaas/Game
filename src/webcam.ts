@@ -1,8 +1,8 @@
 import type {InputEvent} from './combat'
-import {Gestures, type Landmark} from './gestures'
+import {Gestures, type Landmark, type CameraControls} from './gestures'
 import type {Delegate, FromWorker, ToWorker} from './pose-worker'
 
-export type CameraOptions = {device:string; delegate:Delegate; sensitivity:number; lead:'auto'|'left'|'right'}
+export type CameraOptions = {device:string; delegate:Delegate; sensitivity:number; controls:CameraControls; lead:'auto'|'left'|'right'}
 export type CameraStats = {delegate:string; fps:number; confidence:number; frameToAction:number|null; inference:number|null}
 export type CameraState = 'starting' | 'active' | 'offline'
 const MAX_ACTION_AGE = 320
@@ -27,6 +27,7 @@ export class Webcam {
   private post(data:ToWorker,transfer:Transferable[] = []) { this.worker?.postMessage(data,transfer) }
   private setState(state:CameraState,msg:string) { this.state = state; this.notify(state,msg) }
   set sensitivity(value:number) { this.gestures.sensitivity = value }
+  set controls(value:CameraControls) { this.gestures.controls = value; this.calibrate() }
   calibrate() {
     this.gestures.reset()
     this.drawPose([])
@@ -39,6 +40,7 @@ export class Webcam {
     const generation = this.generation
     this.setState('starting','Waiting for camera access…')
     this.gestures = new Gestures(options.lead)
+    this.gestures.controls = options.controls
     this.sensitivity = options.sensitivity
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera access requires HTTPS or localhost.')

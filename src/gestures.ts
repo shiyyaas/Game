@@ -2,6 +2,7 @@ import type { Action, InputEvent } from './combat'
 
 export type Landmark = {x:number; y:number; z:number; visibility?:number; presence?:number}
 export type Pose = {at:number; aspect:number; points:Landmark[]}
+export type CameraControls = 'easy' | 'detailed'
 type Side = 0 | 1
 type Point = Pick<Landmark,'x'|'y'|'z'>
 export const upperBodyLines = [[11,12],[11,13],[13,15],[12,14],[14,16]] as const
@@ -15,11 +16,12 @@ const midpoint = (a:Point,b:Point):Point => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z
 const clampScale = (scale:number) => Math.max(.075,Math.min(.6,scale))
 type Arm = {wrist:Point; elbow:Point; origin:'shoulder'|'elbow'; scale:number; inward:number}
 type Memory = {at:number; arms:(Arm|undefined)[]}
-const fresh = () => ({armed:false,quiet:0})
+const fresh = () => ({armed:false,quiet:0,chamberZ:undefined as number | undefined})
 type Gate = ReturnType<typeof fresh>
 
 export class Gestures {
   sensitivity = 1
+  controls:CameraControls = 'easy'
   confidence = 0
   status = 'Bring a shoulder and arm into view.'
   private center?:Point
@@ -98,6 +100,7 @@ export class Gestures {
     }
     const dt = (at-recent.at)/1000
     const threshold = 1/this.sensitivity
+    const easy = this.controls === 'easy'
     const candidates: {action:Action; gate:Gate; strength:number}[] = []
     const lead = this.leadArm === 'auto' ? this.handedness ?? 0 : this.leadArm === 'left' ? 0 : 1
     for (const side of sides) {
@@ -112,6 +115,18 @@ export class Gestures {
       const dz = (old.wrist.z-wrist.z)/dt, dy = (old.wrist.y-wrist.y)/dt
       const dx = (wrist.x-old.wrist.x)*inward/dt
       const centered = origin === 'shoulder'
+      if (easy) {
+        const reach = centered ? .40 : .31
+        if (!hand.armed) {
+          const returnDepth = hand.chamberZ ?? -reach-.15
+          this.arm(hand,wrist.z > returnDepth-.04 && Math.abs(wrist.y)<.92 && Math.abs(dz)<1.8)
+          if (hand.armed) hand.chamberZ = wrist.z
+        }
+        if (hand.armed && wrist.z < -reach && wrist.z < elbow.z-.12 &&
+            (hand.chamberZ ?? wrist.z)-wrist.z > .16*threshold && dz > 1.15*threshold && dz > Math.abs(dx)*.6 && dz > Math.abs(dy)*.55 && Math.abs(wrist.y)<.92)
+          candidates.push({action:'jab',gate:hand,strength:dz/1.15})
+        continue
+      }
       this.arm(hand,wrist.z > (centered ? -.58 : -.42) && wrist.y > (centered ? -.48 : -.78) &&
         wrist.y < .69 && Math.abs(wrist.x)<.70 && Math.hypot(dx,dy,dz)<2.4)
       if (!hand.armed || wrist.y >= .69 || wrist.y <= -.83) continue
@@ -138,7 +153,10 @@ export class Gestures {
     const shift = this.center && shoulders && bodyScale ? (shoulders.x-this.center.x)/bodyScale : 0
     const tilt = this.level !== undefined && level !== undefined && bodyScale ? (level-this.level)/bodyScale : 0
     const action:Action | undefined =
-      drop > .35 ? 'duck'
+      easy ? (drop > .25 ? 'duck'
+        : Math.abs(shift) > .30 ? (shift > 0 ? 'left' : 'right')
+        : wristY.some(y=>y < -.04) ? 'highGuard' : undefined)
+      : drop > .35 ? 'duck'
       : Math.abs(tilt) > .26 ? 'slip'
       : wristY.length && wristY.every(y=>y < -.09) ? 'highGuard'
       : wristY.length && wristY.every(y=>y > .52) && drop > .09 ? 'lowGuard'

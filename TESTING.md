@@ -12,7 +12,8 @@ Record browser and OS versions, hardware, camera device/resolution, lighting, de
 
 - [ ] Load the app and confirm there is no camera prompt until you select Webcam. Deny the prompt and complete a keyboard round. Check pause, results, and rematch.
 - [ ] Allow the camera. Confirm the preview is mirrored by default and that toggling mirroring only changes the preview. Test the device selector if you have a second camera.
-- [ ] Try each Lead hand setting. Confirm that a straight lead punch gives Jab and a straight rear punch gives Cross.
+- [ ] In Easy mode, try short forward punches with either hand, block with one hand, shift sideways, and duck. Hold a punch extended, then return to your stance and punch again.
+- [ ] Switch to Detailed mode and try each Lead hand setting. Confirm that a straight lead punch gives Jab and a straight rear punch gives Cross.
 - [ ] In Training, try 10 repetitions each of Jab, Cross, Hook, and Uppercut. Record correct, missed, premature, duplicate, and misclassified actions. Hold the extended position briefly on some trials and check that the action can begin at the peak.
 - [ ] Try high guard, low guard, duck, slip, and both lateral weight shifts. Confirm guard and movement stop when returning to neutral. Try a jab-cross-hook combo, allowing each animation to recover.
 - [ ] Crop out the lower body and hide one arm. Verify the visible arm can still punch and only its visible segments are drawn. Hide its wrist and confirm that arm cannot attack. Show it again and return to neutral to resume. Verify kicks and knees still work through the keyboard.

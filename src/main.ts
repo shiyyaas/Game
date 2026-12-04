@@ -105,6 +105,7 @@ function selectInput(webcam:boolean) {
   fight.clearInput()
   if (webcam) void camera.start({device:deviceSelect.value,
     delegate:value('delegate') as CameraOptions['delegate'],
+    controls:value('camera-controls') as CameraOptions['controls'],
     sensitivity:Number(value('sensitivity')),lead:value('lead') as CameraOptions['lead']})
   else { camera.stop(); get('mode-status').textContent = 'Keyboard active' }
 }
@@ -114,6 +115,16 @@ get('calibrate').onclick = () => { get('camera-action').textContent = ''; camera
 for (const id of ['camera-device','delegate','lead']) {
   get(id).onchange = () => { if (cameraSelected) selectInput(true) }
 }
+const refreshCameraControls = () => {
+  const controls = value('camera-controls') as CameraOptions['controls']
+  get('easy-guide').hidden = controls !== 'easy'
+  get('detail-guide').hidden = controls !== 'detailed'
+  get<HTMLSelectElement>('lead').disabled = controls === 'easy'
+  get('camera-action').textContent = ''
+  camera.controls = controls
+}
+get('camera-controls').onchange = refreshCameraControls
+refreshCameraControls()
 get('sensitivity').oninput = () => { camera.sensitivity = Number(value('sensitivity')) }
 const mirror = () => get('camera-screen').classList.toggle('mirror',get<HTMLInputElement>('mirror').checked)
 get('mirror').onchange = mirror

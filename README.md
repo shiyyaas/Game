@@ -26,6 +26,8 @@ To deploy, serve `dist/` over HTTPS and use the response headers in [public/_hea
 
 ## Controls
 
+Webcam opens in **Easy** mode. Punch forward with either hand, raise one hand to block, shift left or right to move, and lower your shoulders to duck. Select **Settings → Webcam controls → Detailed** for the full gesture mapping below. Keyboard controls work in both modes.
+
 | Action | Keyboard | Webcam |
 |---|---|---|
 | Move | A/D or Left/Right arrows | Shift your weight to either side and return to center to stop |
@@ -43,7 +45,7 @@ To deploy, serve `dist/` over HTTPS and use the response headers in [public/_hea
 
 Escape toggles pause. Use **Start match** to begin a 60-second round, **Restart** to reset it, and **Rematch** from results. A knockout ends the round early. At time, the fighter with more health wins. Training has unlimited time and shows accepted actions and combos. Training combos include **Jab → Cross → Hook**, **Cross → Front kick**, **Jab → Cross → Uppercut**, and **Hook → Roundhouse**. Let each animation recover before starting the next attack.
 
-For webcam play, click **Webcam** and allow access. Green lines connect visible shoulders, elbows, and wrists. You can punch as soon as the camera sees a steady forearm. The other arm and lower body can stay out of frame. Show both shoulders for sideways movement, ducking, and slipping. **Recenter** resets the neutral shoulder position if you change your stance or move the camera. The camera pane shows detected moves before a round starts. Keyboard controls, including kicks and knee strikes, remain available in Webcam mode. Select **Keyboard** to close the stream.
+For webcam play, click **Webcam** and allow access. Green lines connect visible shoulders, elbows, and wrists. You can punch as soon as the camera sees a steady forearm. Bring the hand back after each punch so it can trigger again. The other arm and lower body can stay out of frame. Show both shoulders for sideways movement, ducking, and slipping. **Recenter** resets the neutral shoulder position if you change your stance or move the camera. The camera pane shows detected moves before a round starts. Keyboard controls, including kicks and knee strikes, remain available in Webcam mode. Select **Keyboard** to close the stream.
 
 **Settings** includes bot difficulty, graphics, camera device, lead hand, preview mirroring, gesture sensitivity, delegate, and the performance overlay. Start with **Low spec · EliteBook 840 G1** for that laptop. It uses a reduced render pixel ratio, simple fighter meshes, and cheap contact shadows. Both graphics presets request the same camera frame rate and accept new pose work whenever the worker is available.
 
