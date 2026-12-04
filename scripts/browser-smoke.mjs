@@ -76,6 +76,8 @@ async function verifyDelegates() {
       await page.getByRole('button',{name:'Close settings'}).click()
       await page.getByRole('button',{name:'Webcam',exact:true}).click()
       await page.getByText('Webcam + keyboard active').waitFor()
+      const preview = await page.locator('#camera').boundingBox()
+      assert(preview && preview.width >= 450, 'Camera preview should expand in webcam mode')
       await page.getByRole('button',{name:'Training',exact:true}).click()
       await page.getByRole('button',{name:'Start training'}).click()
       await page.waitForFunction(()=>/Tracking lost|arrived late/.test(document.querySelector('#camera-state').textContent))

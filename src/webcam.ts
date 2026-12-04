@@ -1,11 +1,12 @@
 import type {InputEvent} from './combat'
-import {Gestures} from './gestures'
+import {Gestures, type Landmark} from './gestures'
 import type {Delegate, FromWorker, ToWorker} from './pose-worker'
 
 export type CameraOptions = {device:string; delegate:Delegate; sensitivity:number; lead:'auto'|'left'|'right'}
 export type CameraStats = {delegate:string; fps:number; confidence:number; frameToAction:number|null; inference:number|null}
 export type CameraState = 'starting' | 'active' | 'offline'
-const MAX_AGE = 180
+const MAX_ACTION_AGE = 320
+const MAX_TRACKING_AGE = 650
 const WATCHDOG = 3200
 export class Webcam {
   private worker?:Worker
@@ -22,12 +23,13 @@ export class Webcam {
   private state:CameraState = 'offline'
   stats:CameraStats = {delegate:'—',fps:0,confidence:0,frameToAction:null,inference:null}
   constructor(private video:HTMLVideoElement,private notify:(state:CameraState,msg:string)=>void,
-    private emit:(event:InputEvent)=>boolean, private clearPose:()=>void) {}
+    private emit:(event:InputEvent)=>boolean, private clearPose:()=>void, private drawPose:(points:Landmark[])=>void) {}
   private post(data:ToWorker,transfer:Transferable[] = []) { this.worker?.postMessage(data,transfer) }
   private setState(state:CameraState,msg:string) { this.state = state; this.notify(state,msg) }
   set sensitivity(value:number) { this.gestures.sensitivity = value }
   calibrate() {
     this.gestures.reset()
+    this.drawPose([])
     this.clearPose()
     this.stats.confidence = 0
     if (this.state === 'active') this.setState('active','Hold a steady stance with one fist slightly forward.')
@@ -115,25 +117,29 @@ export class Webcam {
     this.results.push(now)
     this.stats.fps = this.results.length
     this.stats.inference = data.inference
-    if (now-data.at > MAX_AGE) {
+    const age = now-data.at
+    this.lateFrames = age > MAX_ACTION_AGE ? this.lateFrames+1 : 0
+    if (this.lateFrames >= 12 && !this.attemptedCpu) {
+      this.recover('GPU pose results repeatedly arrived late.',generation)
+      return
+    }
+    if (age > MAX_TRACKING_AGE) {
       this.gestures.lose()
+      this.drawPose([])
       this.clearPose()
       this.stats.confidence = 0
-      if (++this.lateFrames >= 12 && !this.attemptedCpu) {
-        this.recover('GPU pose results repeatedly arrived late.',generation)
-        return
-      }
       this.setState('active','Pose result arrived late. Try Low spec graphics or another pose delegate.')
       return
     }
-    this.lateFrames = 0
-    const events = this.gestures.process(data)
+    this.drawPose(data.points)
+    const events = this.gestures.process(data,age <= MAX_ACTION_AGE)
     this.stats.confidence = this.gestures.confidence
     if (!this.stats.confidence) this.clearPose()
     for (const event of events) {
       if (this.emit(event)) this.stats.frameToAction = performance.now()-event.at
     }
-    this.setState('active',this.gestures.status)
+    this.setState('active',age > MAX_ACTION_AGE && this.gestures.calibrated
+      ? 'Tracking is slow. Try Low spec graphics or change the pose delegate.' : this.gestures.status)
   }
   private schedule(generation:number) {
     this.callback = this.video.requestVideoFrameCallback(at=>{
@@ -146,7 +152,7 @@ export class Webcam {
       const worker = this.worker
       createImageBitmap(this.video).then(frame=>{
         if (generation !== this.generation || worker !== this.worker) { frame.close(); return }
-        if (performance.now()-at > MAX_AGE) { frame.close(); this.busy = false; return }
+        if (performance.now()-at > MAX_ACTION_AGE) { frame.close(); this.busy = false; return }
         try {
           this.post({type:'frame',frame,at},[frame])
           this.watchdog = window.setTimeout(()=>{
@@ -164,6 +170,7 @@ export class Webcam {
   readStats(now:number) {
     if (this.state === 'active' && now-this.lastFrameAt > 550 && this.lastFrameAt) {
       this.gestures.lose()
+      this.drawPose([])
       this.clearPose()
       this.stats.confidence = 0
       this.stats.fps = 0
@@ -190,6 +197,7 @@ export class Webcam {
     this.results = []
     this.stats = {delegate:'—',fps:0,confidence:0,frameToAction:null,inference:null}
     this.gestures.reset()
+    this.drawPose([])
     this.clearPose()
   }
 }

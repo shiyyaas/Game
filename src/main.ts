@@ -6,7 +6,7 @@ import '@fontsource/inter/latin-800.css'
 import './style.css'
 import { Webcam } from './webcam'
 import type { CameraOptions } from './webcam'
-import { Fight, STEP } from './combat'
+import { Fight, STEP, labels } from './combat'
 import { keyboard } from './input'
 import { Arena } from './render'
 import { ui } from './ui'
@@ -86,12 +86,16 @@ const camera = new Webcam(view.video,(state,msg)=>{
   if (state === 'active' && state !== previousCameraState) void updateDevices().catch(()=>{})
   previousCameraState = state
 },event=>{
+  const message = labels[event.action] + (ready ? ' detected · start the match or training' : ' detected')
+  if (get('camera-action').textContent !== message) get('camera-action').textContent = message
   if (ready || settingsOpen() || fight.phase !== 'playing') return false
   fight.input(event)
   return true
-},()=>fight.clearPose())
+},()=>fight.clearPose(),points=>view.drawPose(points))
 function selectInput(webcam:boolean) {
   cameraSelected = webcam
+  get('game-layout').classList.toggle('webcam-layout',webcam)
+  get('camera-action').textContent = ''
   get('keyboard').classList.toggle('chosen',!webcam)
   get('webcam').classList.toggle('chosen',webcam)
   get('keyboard').setAttribute('aria-pressed',String(!webcam))
@@ -106,12 +110,12 @@ function selectInput(webcam:boolean) {
 }
 get('keyboard').onclick = () => selectInput(false)
 get('webcam').onclick = () => selectInput(true)
-get('calibrate').onclick = () => camera.calibrate()
+get('calibrate').onclick = () => { get('camera-action').textContent = ''; camera.calibrate() }
 for (const id of ['camera-device','delegate','lead']) {
   get(id).onchange = () => { if (cameraSelected) selectInput(true) }
 }
 get('sensitivity').oninput = () => { camera.sensitivity = Number(value('sensitivity')) }
-const mirror = () => view.video.classList.toggle('mirror',get<HTMLInputElement>('mirror').checked)
+const mirror = () => get('camera-screen').classList.toggle('mirror',get<HTMLInputElement>('mirror').checked)
 get('mirror').onchange = mirror
 mirror()
 window.addEventListener('pagehide',()=>{ if(cameraSelected) selectInput(false) })

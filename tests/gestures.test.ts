@@ -90,3 +90,28 @@ test('sustained defensive postures emit their own actions',()=>{
     assert.equal(action(frame(edit)),name)
   }
 })
+
+test('a slow camera can calibrate from shoulders and hips before the fists are visible',()=>{
+  const detector = new Gestures()
+  for(let at=0;at<=1200;at+=400) {
+    const points = neutral()
+    for(const index of [13,14,15,16]) points[index].visibility = .1
+    assert.deepEqual(detector.process({points,aspect:4/3,at},false),[])
+  }
+  assert.equal(detector.calibrated,true)
+  for(let at=1300;at<=1500;at+=50) detector.process({points:neutral(),aspect:4/3,at})
+  const points = neutral()
+  jab(points)
+  points[16].visibility = .1
+  assert.equal(action(detector.process({points,aspect:4/3,at:1550})),'jab')
+})
+
+test('a late result maintains tracking without emitting an attack',()=>{
+  const detector = new Gestures()
+  for(let at=0;at<=1400;at+=33) detector.process({points:neutral(),aspect:4/3,at})
+  const points = neutral()
+  jab(points)
+  assert.deepEqual(detector.process({points,aspect:4/3,at:1430},false),[])
+  assert.equal(detector.calibrated,true)
+  assert.ok(detector.confidence > .9)
+})
