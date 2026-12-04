@@ -24,7 +24,6 @@ function sequence() {
     return detector.process({points,at,aspect:4/3})
   }
   for(let i=0;i<43;i++) assert.deepEqual(frame(),[])
-  assert.equal(detector.calibrated,true)
   return {detector,frame}
 }
 const move = (p:Landmark[],i:number,delta:Partial<Landmark>) => Object.assign(p[i],delta)
@@ -53,34 +52,57 @@ test('rear straight, hook, and uppercut have distinct peak sequences',()=>{
   assert.equal(action(sequence().frame(p=>move(p,15,{x:.468,z:-.074}))), 'hook')
   assert.equal(action(sequence().frame(p=>move(p,15,{y:.278,z:-.067}))), 'uppercut')
 })
-test('leg gestures require visible legs and distinct motion',()=>{
-  const front = (p:Landmark[]) => { move(p,25,{y:.62,z:-.065}); move(p,27,{y:.68,z:-.17}) }
-  assert.equal(action(sequence().frame(front)), 'frontKick')
-  assert.equal(action(sequence().frame(p=>{
-    move(p,25,{y:.619,z:-.06}); move(p,27,{x:.45,y:.68,z:-.121})
-  })), 'roundhouse')
-  assert.equal(action(sequence().frame(p=>{
-    move(p,25,{y:.584,z:-.1}); move(p,27,{y:.71,z:-.04})
-  })), 'knee')
-  assert.deepEqual(sequence().frame(p=>{front(p);move(p,28,{visibility:.2})}),[])
+test('one visible arm can punch without the torso, opposite arm, or calibration',()=>{
+  const {frame} = partial([11,13,15])
+  for(let i=0;i<3;i++) assert.deepEqual(frame(),[])
+  assert.equal(action(frame(p=>move(p,15,{z:-.155}))),'jab')
 })
-test('missing torso, hidden wrist and stale gaps cannot trigger phantom attacks',()=>{
-  const {detector,frame} = sequence()
-  assert.deepEqual(frame(p=>{jab(p);move(p,11,{visibility:.1})}),[])
-  assert.equal(detector.confidence,0)
+
+test('losing the opposite arm during a punch leaves the striking arm active',()=>{
+  const {frame} = sequence()
+  assert.equal(action(frame(points=>{
+    for (const joint of [12,14,16]) points[joint].visibility = .1
+    jab(points)
+  })),'jab')
+})
+
+test('a visible forearm can punch before either shoulder appears',()=>{
+  const {frame} = partial([13,15])
+  for(let i=0;i<3;i++) assert.deepEqual(frame(),[])
+  assert.equal(action(frame(p=>move(p,15,{z:-.155}))),'jab')
+})
+
+test('an arm returning after occlusion does not fire until rearmed',()=>{
+  const {frame} = sequence()
+  assert.deepEqual(frame(p=>move(p,15,{visibility:.1})),[])
   assert.deepEqual(frame(jab),[])
-  for(let i=0;i<5;i++) frame()
-  assert.deepEqual(frame(p=>{jab(p);move(p,15,{visibility:.15})}),[])
-  assert.deepEqual(frame(jab),[])
-  for(let i=0;i<5;i++) frame()
+  for(let i=0;i<4;i++) frame()
   assert.deepEqual(frame(jab,300),[])
 })
+
+test('leg-only motion is ignored in upper-body camera mode',()=>{
+  const {frame} = sequence()
+  assert.deepEqual(frame(p=>{move(p,25,{y:.62,z:-.065});move(p,27,{y:.68,z:-.17})}),[])
+})
+
+function partial(visible:number[]) {
+  const detector = new Gestures()
+  let at = 0
+  return { frame(edit?:(p:Landmark[])=>void) {
+    const points = neutral()
+    points.forEach((point,index)=>{if (!visible.includes(index)) point.visibility = .1})
+    edit?.(points)
+    at+=33
+    return detector.process({points,at,aspect:4/3})
+  }}
+}
+
 test('sustained defensive postures emit their own actions',()=>{
   const cases = {
     highGuard:(p:Landmark[])=>{move(p,15,{y:.322});move(p,16,{y:.322})},
     lowGuard:(p:Landmark[])=>{[11,12,23,24].forEach(i=>p[i].y+=.023);move(p,15,{y:.5});move(p,16,{y:.5})},
     duck:(p:Landmark[])=>{[11,12,13,14,15,16,23,24].forEach(i=>p[i].y+=.09)},
-    slip:(p:Landmark[])=>{[11,12,13,14,15,16].forEach(i=>p[i].x+=.065)},
+    slip:(p:Landmark[])=>{[11,13,15].forEach(i=>p[i].y+=.061)},
   }
   for (const [name,edit] of Object.entries(cases)) {
     const {frame}=sequence()
@@ -91,19 +113,17 @@ test('sustained defensive postures emit their own actions',()=>{
   }
 })
 
-test('a slow camera can calibrate from shoulders and hips before the fists are visible',()=>{
-  const detector = new Gestures()
-  for(let at=0;at<=1200;at+=400) {
-    const points = neutral()
-    for(const index of [13,14,15,16]) points[index].visibility = .1
-    assert.deepEqual(detector.process({points,aspect:4/3,at},false),[])
+test('one visible arm can guard and shoulders alone can duck',()=>{
+  const guard = partial([11,13,15])
+  const shoulders = partial([11,12])
+  guard.frame()
+  shoulders.frame()
+  for(let i=0;i<3;i++) {
+    guard.frame(p=>move(p,15,{y:.32}))
+    shoulders.frame(p=>{ p[11].y+=.09; p[12].y+=.09 })
   }
-  assert.equal(detector.calibrated,true)
-  for(let at=1300;at<=1500;at+=50) detector.process({points:neutral(),aspect:4/3,at})
-  const points = neutral()
-  jab(points)
-  points[16].visibility = .1
-  assert.equal(action(detector.process({points,aspect:4/3,at:1550})),'jab')
+  assert.equal(action(guard.frame(p=>move(p,15,{y:.32}))),'highGuard')
+  assert.equal(action(shoulders.frame(p=>{ p[11].y+=.09; p[12].y+=.09 })),'duck')
 })
 
 test('a late result maintains tracking without emitting an attack',()=>{
@@ -112,6 +132,5 @@ test('a late result maintains tracking without emitting an attack',()=>{
   const points = neutral()
   jab(points)
   assert.deepEqual(detector.process({points,aspect:4/3,at:1430},false),[])
-  assert.equal(detector.calibrated,true)
   assert.ok(detector.confidence > .9)
 })

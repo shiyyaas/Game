@@ -32,7 +32,7 @@ export class Webcam {
     this.drawPose([])
     this.clearPose()
     this.stats.confidence = 0
-    if (this.state === 'active') this.setState('active','Hold a steady stance with one fist slightly forward.')
+    if (this.state === 'active') this.setState('active','Bring an elbow and wrist into view.')
   }
   async start(options:CameraOptions) {
     this.stop()
@@ -107,7 +107,7 @@ export class Webcam {
       if (data.delegate === 'CPU') this.attemptedCpu = true
       this.busy = false
       this.calibrate()
-      this.setState('active','Hold a steady stance with one fist slightly forward.')
+      this.setState('active','Bring an elbow and wrist into view.')
       if (this.callback === undefined) this.schedule(generation)
       return
     }
@@ -138,7 +138,7 @@ export class Webcam {
     for (const event of events) {
       if (this.emit(event)) this.stats.frameToAction = performance.now()-event.at
     }
-    this.setState('active',age > MAX_ACTION_AGE && this.gestures.calibrated
+    this.setState('active',age > MAX_ACTION_AGE && this.gestures.confidence > 0
       ? 'Tracking is slow. Try Low spec graphics or change the pose delegate.' : this.gestures.status)
   }
   private schedule(generation:number) {

@@ -29,21 +29,21 @@ To deploy, serve `dist/` over HTTPS and use the response headers in [public/_hea
 | Action | Keyboard | Webcam |
 |---|---|---|
 | Move | A/D or Left/Right arrows | Shift your weight to either side and return to center to stop |
-| Jab | J | Straight punch with the calibrated lead hand |
+| Jab | J | Straight punch with the lead hand |
 | Cross | K | Straight punch with the rear hand |
 | Hook | L | Sweep a bent arm across your centerline |
 | Uppercut | U | Drive a fist upward from chest level |
 | High guard | W | Hold both fists just above shoulder height |
 | Low guard | S | Lower your stance slightly and keep both hands near your waist |
-| Duck | Left Shift | Lower your shoulders and hips by bending your knees |
-| Slip | Space | Lean your shoulders laterally while keeping your hips centered |
-| Front kick | I | Lift a knee and extend the foot towards the camera |
-| Roundhouse | O | Lift a leg and sweep the lower leg across your body |
-| Knee strike | P | Drive a bent knee forward and upward |
+| Duck | Left Shift | Lower your shoulders |
+| Slip | Space | Tilt your shoulders to either side |
+| Front kick | I | Keyboard only |
+| Roundhouse | O | Keyboard only |
+| Knee strike | P | Keyboard only |
 
 Escape toggles pause. Use **Start match** to begin a 60-second round, **Restart** to reset it, and **Rematch** from results. A knockout ends the round early. At time, the fighter with more health wins. Training has unlimited time and shows accepted actions and combos. Training combos include **Jab → Cross → Hook**, **Cross → Front kick**, **Jab → Cross → Uppercut**, and **Hook → Roundhouse**. Let each animation recover before starting the next attack.
 
-For webcam play, click **Webcam**, allow access, and stand still with your shoulders and hips in view. Hold your lead fist slightly forward if you want the game to detect your lead hand automatically. Green dots in the larger preview mark visible joints. The camera pane shows detected moves even before a round starts. Use **Recalibrate** after changing distance or camera position. Keep both hands, shoulders, and hips visible. Step back until both knees and ankles are visible for kicks. Make controlled motions with room around you. Keyboard controls also work while webcam mode is selected. **Keyboard** closes the camera stream.
+For webcam play, click **Webcam** and allow access. Green lines connect visible shoulders, elbows, and wrists. You can punch as soon as the camera sees a steady forearm. The other arm and lower body can stay out of frame. Show both shoulders for sideways movement, ducking, and slipping. **Recenter** resets the neutral shoulder position if you change your stance or move the camera. The camera pane shows detected moves before a round starts. Keyboard controls, including kicks and knee strikes, remain available in Webcam mode. Select **Keyboard** to close the stream.
 
 **Settings** includes bot difficulty, graphics, camera device, lead hand, preview mirroring, gesture sensitivity, delegate, and the performance overlay. Start with **Low spec · EliteBook 840 G1** for that laptop. It uses a reduced render pixel ratio, simple fighter meshes, and cheap contact shadows. Both graphics presets request the same camera frame rate and accept new pose work whenever the worker is available.
 
@@ -51,8 +51,8 @@ For webcam play, click **Webcam**, allow access, and stand still with your shoul
 
 - [Combat](src/combat.ts) runs at 60 fixed simulation steps per second and owns move phases, hit tests, guard, damage, the timer, combo recognition, and results. Each swing can connect once per active window. Keyboard and webcam pass timestamped action events into this same simulation. A slow frame may run several fixed steps. Backgrounding the tab pauses the round.
 - The bot chooses movement, defense, and attacks from fighter spacing and a decision timer. Rookie, Contender, and Champion use different attack pools, decision cadence, defense frequency, and movement speed. The AI has no access to keyboard state, pose, or pending player actions.
-- [Webcam](src/webcam.ts) transfers a single frame into a [module worker](src/pose-worker.ts) running MediaPipe Pose Landmarker Lite in VIDEO mode. Busy frames are skipped. Results older than 320 ms cannot trigger actions. Results up to 650 ms old can still update framing and calibration. CPU is the default delegate. GPU mode falls back to CPU on delegate errors, unresponsive inference, or repeated late results. A generation check rejects messages from closed camera sessions.
-- [Gestures](src/gestures.ts) uses torso-relative scale, joint geometry, depth, and velocity. A confident motion can emit at extension or sweep. Returning to neutral re-arms the relevant arm or leg. Low-confidence torso or cropped limbs suppress relevant actions. No temporal classifier or training dataset is included.
+- [Webcam](src/webcam.ts) transfers a single frame into a [module worker](src/pose-worker.ts) running MediaPipe Pose Landmarker Lite in VIDEO mode. Busy frames are skipped. Results older than 320 ms cannot trigger actions. Results up to 650 ms old can still update the preview and tracking status. CPU is the default delegate. GPU mode falls back to CPU on delegate errors, unresponsive inference, or repeated late results. A generation check rejects messages from closed camera sessions.
+- [Gestures](src/gestures.ts) uses arm geometry, depth, and velocity with an independent motion history for each arm. Returning to neutral re-arms that arm. A hidden joint only interrupts actions that rely on it. No temporal classifier or training dataset is included.
 - [Rendering](src/render.ts) uses independently posed Three.js meshes. The [UI](src/ui.ts) reflects the simulation state. The local app can still accept keyboard input and show match state if WebGL initialization fails, though the 3D presentation requires WebGL 2.
 
 ## Assets and references

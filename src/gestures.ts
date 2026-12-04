@@ -4,160 +4,128 @@ export type Landmark = {x:number; y:number; z:number; visibility?:number; presen
 export type Pose = {at:number; aspect:number; points:Landmark[]}
 type Side = 0 | 1
 type Point = Pick<Landmark,'x'|'y'|'z'>
+export const upperBodyLines = [[11,12],[11,13],[13,15],[12,14],[14,16]] as const
 const sides = [0,1] as const
-const indices = { shoulder:[11,12], elbow:[13,14], wrist:[15,16], hip:[23,24], knee:[25,26], ankle:[27,28] } as const
-const torso = [11,12,23,24]
-const avg = (a:number,b:number) => (a+b)/2
-const middle = ({x,y,z}:Point,b:Point) => ({x:avg(x,b.x),y:avg(y,b.y),z:avg(z,b.z)})
-const dist = (a:Point,b:Point) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
-const score = (p?:Landmark) => Math.min(p?.visibility ?? 0,p?.presence ?? 1)
-const visible = (p:Landmark | undefined, min=.64) => Boolean(p &&
+const score = (p:Landmark) => Math.min(p.visibility ?? 0,p.presence ?? 1)
+export const visibleUpperJoint = (p:Landmark | undefined):p is Landmark => Boolean(p &&
   Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z) &&
-  p.x > .015 && p.x < .985 && p.y > .015 && p.y < .985 && score(p) >= min)
-const SAMPLE_MS = 850
-type Anchor = { scale:number; x:number; y:number; hipY:number; lead:Side; sign:number }
-type Limb = { wrist?:Point; elbow?:Point; shoulder:Point; hip:Point; knee?:Point; ankle?:Point }
-type Memory = {at:number; limbs:Limb[]}
+  p.x > .015 && p.x < .985 && p.y > .015 && p.y < .985 && score(p) >= .55)
+const distance = (a:Point,b:Point) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)
+const midpoint = (a:Point,b:Point):Point => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z+b.z)/2})
+const clampScale = (scale:number) => Math.max(.075,Math.min(.6,scale))
+type Arm = {wrist:Point; elbow:Point; origin:'shoulder'|'elbow'; scale:number; inward:number}
+type Memory = {at:number; arms:(Arm|undefined)[]}
 const fresh = () => ({armed:false,quiet:0})
 type Gate = ReturnType<typeof fresh>
 
 export class Gestures {
   sensitivity = 1
   confidence = 0
-  legsVisible = false
-  status = 'Stand facing the camera with both hands raised.'
-  private anchor?:Anchor
-  private samples:{at:number; scale:number; shoulder:Point; hip:Point; leadDepth?:number; sign:number}[] = []
+  status = 'Bring a shoulder and arm into view.'
+  private center?:Point
+  private level?:number
+  private handedness?:Side
   private hands = [fresh(),fresh()]
-  private feet = [fresh(),fresh()]
   private previous?:Memory
   private lastAttack = -Infinity
   private posture?:Action
   private postureSince = 0
   private lastDefense = -Infinity
   constructor(private leadArm:'auto'|'left'|'right' = 'auto') {}
-  get calibrated() { return Boolean(this.anchor) }
   reset() {
-    this.anchor = undefined
-    this.samples = []
+    this.center = undefined
+    this.level = undefined
+    this.handedness = undefined
+    this.lastAttack = -Infinity
+    this.lastDefense = -Infinity
     this.lose()
   }
   lose() {
     this.previous = undefined
     this.hands = [fresh(),fresh()]
-    this.feet = [fresh(),fresh()]
     this.posture = undefined
     this.confidence = 0
-    this.legsVisible = false
-    if (!this.anchor) this.samples = []
-    this.status = 'Tracking lost. Center your body and keep your shoulders and hips in view.'
+    this.status = 'Tracking lost. Bring an arm or your shoulders into view.'
   }
   private arm(gate:Gate, neutral:boolean) {
     if (!neutral) { gate.quiet = 0; return }
     if (++gate.quiet >= 2) gate.armed = true
   }
   process({points,at,aspect}:Pose, allowActions = true):InputEvent[] {
-    if (!torso.every(i=>visible(points[i],.5)) || !Number.isFinite(aspect) || aspect <= 0) {
-      this.lose()
-      return []
+    if (!Number.isFinite(aspect) || aspect <= 0) { this.lose(); return [] }
+    const point = (index:number):Point | undefined => {
+      const p = points[index]
+      return visibleUpperJoint(p) ? {x:p.x*aspect,y:p.y,z:p.z*aspect} : undefined
     }
-    const point = (i:number):Point => ({x:points[i].x*aspect,y:points[i].y,z:points[i].z*aspect})
-    const shoulders = middle(point(11),point(12)), hips = middle(point(23),point(24))
-    const scale = Math.hypot(shoulders.x-hips.x,shoulders.y-hips.y)
-    const handVisible = sides.map(side=>visible(points[indices.wrist[side]]) && visible(points[indices.elbow[side]]))
-    this.legsVisible = [...indices.knee,...indices.ankle].every(i=>visible(points[i],.72))
-    this.confidence = torso.reduce((sum,i)=>sum+score(points[i]),0)/torso.length
-    if (scale < .065 || scale > .48 || Math.abs(point(11).x-point(12).x) < scale*.33) {
-      this.lose()
-      this.status = 'Face the camera squarely. Step closer or farther until your torso fits.'
-      return []
+    const left = point(11), right = point(12)
+    const shoulders = left && right ? midpoint(left,right) : undefined
+    const width = left && right ? Math.abs(left.x-right.x) : undefined
+    const bodyScale = width && width > .05 ? clampScale(width*.94) : undefined
+    const level = left && right ? left.y-right.y : undefined
+    if (shoulders && bodyScale) {
+      this.center ??= shoulders
+      this.level ??= level
     }
-    const sign = Math.sign(point(11).x-point(12).x)
-    if (!this.anchor) {
-      const leadDepth = handVisible.every(Boolean)
-        ? (point(15).z-point(11).z) - (point(16).z-point(12).z) : undefined
-      const base = this.samples[0]
-      if (base && (Math.abs(scale-base.scale)>base.scale*.24 || dist(shoulders,base.shoulder)>base.scale*.35 ||
-        base.sign !== sign || at-this.samples[this.samples.length-1].at>650)) this.samples = []
-      this.samples.push({at,scale,shoulder:shoulders,hip:hips,leadDepth,sign})
-      const progress = at-this.samples[0].at
-      if (progress < SAMPLE_MS || this.samples.length < 3) {
-        this.status = `Hold your stance · ${Math.min(99,Math.round(progress/SAMPLE_MS*100))}%`
-        return []
-      }
-      const depths = this.samples.flatMap(sample=>sample.leadDepth === undefined ? [] : [sample.leadDepth])
-      const mean = (get:(sample:typeof this.samples[number])=>number) => this.samples.reduce((sum,sample)=>sum+get(sample),0)/this.samples.length
-      this.anchor = {scale:mean(s=>s.scale),x:mean(s=>s.hip.x),y:mean(s=>s.shoulder.y),
-        hipY:mean(s=>s.hip.y),lead:this.leadArm === 'left' ? 0 : this.leadArm === 'right' ? 1 : depths.reduce((sum,depth)=>sum+depth,0) <= 0 ? 0 : 1,sign}
-      this.samples = []
-    }
-    const anchor = this.anchor
-    if (sign !== anchor.sign || scale < anchor.scale*.62 || scale > anchor.scale*1.48) {
-      this.lose()
-      this.status = 'Return to your calibrated stance or recalibrate.'
-      return []
-    }
-    const relative = (p:Point,base:Point):Point => ({x:(p.x-base.x)/anchor.scale,
-      y:(p.y-base.y)/anchor.scale,z:(p.z-base.z)/anchor.scale})
-    const limbs = sides.map((side):Limb=>{
-      const shoulder = point(indices.shoulder[side]), hip = point(indices.hip[side])
-      return {
-        shoulder,hip,
-        wrist:handVisible[side] ? relative(point(indices.wrist[side]),shoulder) : undefined,
-        elbow:handVisible[side] ? relative(point(indices.elbow[side]),shoulder) : undefined,
-        knee:this.legsVisible ? relative(point(indices.knee[side]),hip) : undefined,
-        ankle:this.legsVisible ? relative(point(indices.ankle[side]),hip) : undefined,
-      }
+    const recent = this.previous && at > this.previous.at && at-this.previous.at <= 260 ? this.previous : undefined
+    const arms = sides.map((side):Arm | undefined=>{
+      const shoulder = side === 0 ? left : right
+      const elbow = point(13+side), wrist = point(15+side)
+      if (!elbow || !wrist) return undefined
+      const origin = shoulder ? 'shoulder' : 'elbow'
+      const base = shoulder ?? elbow
+      const old = recent?.arms[side]
+      // Keep the scale stable through a motion and when the opposite shoulder leaves view.
+      const scale = bodyScale ?? old?.scale ?? clampScale(shoulder ? distance(shoulder,elbow)*1.7 : distance(elbow,wrist)*1.7)
+      const relative = (p:Point):Point => ({x:(p.x-base.x)/scale,y:(p.y-base.y)/scale,z:(p.z-base.z)/scale})
+      const inward = left && right ? Math.sign(left.x-right.x)*(side === 0 ? -1 : 1) : old?.inward ?? (side === 0 ? -1 : 1)
+      return {wrist:relative(wrist),elbow:relative(elbow),origin,scale,inward}
     })
-    this.status = !handVisible.every(Boolean) ? 'Tracking torso. Keep your striking arm in view and show both hands for guard.'
-      : this.legsVisible ? `Tracking · ${anchor.lead === 0 ? 'left' : 'right'} hand leads`
-      : `Tracking upper body · ${anchor.lead === 0 ? 'left' : 'right'} leads · step back to enable kicks.`
-    const previous = this.previous
-    this.previous = {at,limbs}
-    if (!allowActions || !previous || at-previous.at > 260 || at <= previous.at) {
+    const count = arms.filter(Boolean).length
+    if (!count && !shoulders) { this.lose(); return [] }
+    const joints = [11,12,13,14,15,16].map(i=>points[i]).filter(visibleUpperJoint)
+    this.confidence = joints.reduce((sum,p)=>sum+score(p),0)/joints.length
+    this.status = count === 2 ? 'Tracking both arms' : count === 1
+      ? `Tracking ${arms[0] ? 'left' : 'right'} arm` : 'Tracking shoulders · show an elbow and wrist to punch.'
+    const [leftArm,rightArm] = arms
+    if (leftArm?.origin === 'shoulder' && rightArm?.origin === 'shoulder' &&
+        leftArm.wrist.z > -.58 && rightArm.wrist.z > -.58 && this.handedness === undefined)
+      this.handedness = leftArm.wrist.z <= rightArm.wrist.z ? 0 : 1
+    this.previous = allowActions ? {at,arms} : undefined
+    if (!allowActions || !recent) {
       this.hands = [fresh(),fresh()]
-      this.feet = [fresh(),fresh()]
+      this.posture = undefined
       return []
     }
-    const dt = (at-previous.at)/1000
+    const dt = (at-recent.at)/1000
     const threshold = 1/this.sensitivity
     const candidates: {action:Action; gate:Gate; strength:number}[] = []
+    const lead = this.leadArm === 'auto' ? this.handedness ?? 0 : this.leadArm === 'left' ? 0 : 1
     for (const side of sides) {
-      const {wrist,elbow,knee,ankle} = limbs[side]
-      const old = previous.limbs[side]
-      const hand = this.hands[side], foot = this.feet[side]
-      // Side-specific inward motion is invariant to preview mirroring.
-      const inward = anchor.sign*(side === 0 ? -1 : 1)
-      if (wrist && elbow && old.wrist) {
-        const dz = (old.wrist.z-wrist.z)/dt, dy = (old.wrist.y-wrist.y)/dt
-        const dx = (wrist.x-old.wrist.x)*inward/dt
-        this.arm(hand, wrist.z > -.58 && wrist.y > -.48 && wrist.y < .69 && Math.abs(wrist.x)<.70 && Math.hypot(dx,dy,dz)<2.4)
-        if (hand.armed && wrist.y < .69 && wrist.y > -.83) {
-          if (dy > 2.15*threshold && wrist.y < -.24 && wrist.z < -.25 && wrist.y < elbow.y-.33 && dy > Math.abs(dx)*1.15)
-            candidates.push({action:'uppercut',gate:hand,strength:dy/2.15})
-          else if (dx > 2.65*threshold && wrist.x*inward > .53 && wrist.z < -.27 && dx > dz*1.18)
-            candidates.push({action:'hook',gate:hand,strength:dx/2.65})
-          else if (dz > 1.65*threshold && wrist.z < -.56 && wrist.z < elbow.z-.16 && dz > Math.abs(dx)*1.08 && dz > dy*1.05)
-            candidates.push({action:side === anchor.lead ? 'jab' : 'cross',gate:hand,strength:dz/2.05})
-        }
-      } else this.hands[side] = fresh()
-      if (knee && ankle && old.knee && old.ankle) {
-        const lift = (old.knee.y-knee.y)/dt, drive = (old.ankle.z-ankle.z)/dt
-        const sweep = (ankle.x-old.ankle.x)*inward/dt
-        this.arm(foot,knee.y > .59 && Math.abs(lift)<1.9)
-        if (foot.armed && knee.y < .53 && knee.z < -.24) {
-          if (sweep > 2.45*threshold && ankle.x*inward > .44 && ankle.y < .70 && dist(knee,ankle) > .48)
-            candidates.push({action:'roundhouse',gate:foot,strength:sweep/2.45})
-          else if (drive > 2.05*threshold && ankle.z < -.72 && ankle.z < knee.z-.22 && ankle.y < .82)
-            candidates.push({action:'frontKick',gate:foot,strength:drive/2.05})
-          else if (lift > 2.65*threshold && knee.y < .24 && knee.z < -.43 && ankle.y-knee.y > .39 && ankle.z > knee.z+.13)
-            candidates.push({action:'knee',gate:foot,strength:lift/2.65})
-        }
-      } else this.feet[side] = fresh()
+      const arm = arms[side], old = recent.arms[side]
+      if (!arm || !old || arm.origin !== old.origin || arm.inward !== old.inward ||
+          Math.abs(arm.scale-old.scale) > old.scale*.3) {
+        this.hands[side] = fresh()
+        continue
+      }
+      const {wrist,elbow,inward,origin} = arm
+      const hand = this.hands[side]
+      const dz = (old.wrist.z-wrist.z)/dt, dy = (old.wrist.y-wrist.y)/dt
+      const dx = (wrist.x-old.wrist.x)*inward/dt
+      const centered = origin === 'shoulder'
+      this.arm(hand,wrist.z > (centered ? -.58 : -.42) && wrist.y > (centered ? -.48 : -.78) &&
+        wrist.y < .69 && Math.abs(wrist.x)<.70 && Math.hypot(dx,dy,dz)<2.4)
+      if (!hand.armed || wrist.y >= .69 || wrist.y <= -.83) continue
+      if (dy > 2.15*threshold && wrist.y < -.24 && wrist.z < -.25 && wrist.y < elbow.y-.33 && dy > Math.abs(dx)*1.15)
+        candidates.push({action:'uppercut',gate:hand,strength:dy/2.15})
+      else if (dx > 2.65*threshold && wrist.x*inward > .53 && wrist.z < -.27 && dx > dz*1.18)
+        candidates.push({action:'hook',gate:hand,strength:dx/2.65})
+      else if (dz > 1.65*threshold && wrist.z < (centered ? -.56 : -.44) && wrist.z < elbow.z-.16 &&
+               dz > Math.abs(dx)*1.08 && dz > dy*1.05)
+        candidates.push({action:side === lead ? 'jab' : 'cross',gate:hand,strength:dz/1.65})
     }
     candidates.sort((a,b)=>b.strength-a.strength)
     if (candidates.length) {
-      candidates.forEach(({gate})=>{gate.armed=false;gate.quiet=0})
+      for (const {gate} of candidates) { gate.armed = false; gate.quiet = 0 }
       const [best,other] = candidates
       if (at-this.lastAttack >= 225 && (!other || best.strength > other.strength*1.22)) {
         this.lastAttack = at
@@ -165,16 +133,15 @@ export class Gestures {
       }
     }
     if (at-this.lastAttack < 230) return []
-    const wristY = limbs.map(l=>l.wrist?.y ?? Infinity)
-    const shoulderDrop = (shoulders.y-anchor.y)/anchor.scale
-    const hipDrop = (hips.y-anchor.hipY)/anchor.scale
-    const lean = (shoulders.x-hips.x)/anchor.scale
-    const shift = (hips.x-anchor.x)/anchor.scale
+    const wristY = arms.flatMap(arm=>arm?.origin === 'shoulder' ? [arm.wrist.y] : [])
+    const drop = this.center && shoulders && bodyScale ? (shoulders.y-this.center.y)/bodyScale : 0
+    const shift = this.center && shoulders && bodyScale ? (shoulders.x-this.center.x)/bodyScale : 0
+    const tilt = this.level !== undefined && level !== undefined && bodyScale ? (level-this.level)/bodyScale : 0
     const action:Action | undefined =
-      shoulderDrop > .35 && hipDrop > .22 ? 'duck'
-      : Math.abs(lean) > .31 ? 'slip'
-      : wristY.every(y=>y < -.09) ? 'highGuard'
-      : handVisible.every(Boolean) && wristY.every(y=>y > .52) && shoulderDrop > .09 ? 'lowGuard'
+      drop > .35 ? 'duck'
+      : Math.abs(tilt) > .26 ? 'slip'
+      : wristY.length && wristY.every(y=>y < -.09) ? 'highGuard'
+      : wristY.length && wristY.every(y=>y > .52) && drop > .09 ? 'lowGuard'
       : Math.abs(shift) > .43 ? (shift > 0 ? 'left' : 'right') : undefined
     if (this.posture !== action) { this.posture = action; this.postureSince = at }
     if (action && at-this.postureSince >= 90 && at-this.lastDefense > 90) {

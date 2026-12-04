@@ -69,7 +69,7 @@ self.onmessage = async ({data}:MessageEvent<ToWorker>) => {
     if (!landmarker || crashed) throw new Error('Pose worker is unavailable')
     const start = performance.now()
     const {landmarks} = landmarker.detectForVideo(frame,at)
-    send({type:'pose',at,aspect:frame.width/frame.height,points:landmarks[0] ?? [],inference:performance.now()-start})
+    send({type:'pose',at,aspect:frame.width/frame.height,points:landmarks[0]?.slice(0,17) ?? [],inference:performance.now()-start})
   } catch (error) {
     if (chosen === 'GPU') {
       try { await initialize('CPU') }

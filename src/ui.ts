@@ -1,4 +1,4 @@
-import type { Landmark } from './gestures'
+import {upperBodyLines, visibleUpperJoint, type Landmark} from './gestures'
 import { type Action, type Difficulty, type Fight, labels } from './combat'
 import type { Graphics } from './render'
 const svg = (path:string) => `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`
@@ -40,7 +40,7 @@ export function ui(root:HTMLElement) {
           <div class="panel-head"><h2>Controls</h2><p>Choose how you fight.</p></div>
           <div class="input-tabs" aria-label="Input method"><button id="keyboard" class="chosen">${keyboardIcon} Keyboard</button><button id="webcam">${cameraIcon} Webcam</button></div>
           <div id="key-guide" class="guide">${keyGroups.map(([group,keys])=>`<section><h3>${group}</h3><div class="key-grid">${keys.map(([key,label])=>`<div><kbd>${key}</kbd><span>${label}</span></div>`).join('')}</div></section>`).join('')}</div>
-          <div id="camera-guide" class="guide camera-guide" hidden><div class="camera-screen" id="camera-screen"><video id="camera" muted playsinline></video><svg id="camera-pose" aria-hidden="true"></svg></div><div class="camera-feedback"><p id="camera-state" role="status">Camera off</p><output id="camera-action" aria-live="polite"></output><button id="calibrate" class="quiet">Recalibrate</button></div><details><summary>Webcam moves</summary><p>Face the camera with a staggered stance and your lead hand forward. Punch forward for a jab or cross, sweep across for a hook, and drive upward for an uppercut.</p><p>Raise both hands for high guard. Lower your stance with both hands at your waist for low guard. Bend your knees to duck or lean sideways to slip. Raise and extend a leg forward for a front kick, sweep across for a roundhouse, or drive a bent knee upward. Shift your weight left or right to move in that direction on screen.</p></details></div>
+          <div id="camera-guide" class="guide camera-guide" hidden><div class="camera-screen" id="camera-screen"><video id="camera" muted playsinline></video><svg id="camera-pose" aria-hidden="true"></svg></div><div class="camera-feedback"><p id="camera-state" role="status">Camera off</p><output id="camera-action" aria-live="polite"></output><button id="calibrate" class="quiet">Recenter</button></div><details><summary>Webcam moves</summary><p>Face the camera with a staggered stance and your lead hand forward. Punch forward for a jab or cross, sweep across for a hook, and drive upward for an uppercut.</p><p>Raise both hands for high guard. Lower your stance with your hands at your waist for low guard. Lower your shoulders to duck, tilt them to slip, or shift sideways to move. Use the keyboard for kicks.</p></details></div>
           <div class="panel-foot"><span></span><output id="mode-status">Keyboard active</output></div>
         </aside>
       </div>
@@ -51,7 +51,7 @@ export function ui(root:HTMLElement) {
       <label>Graphics<select id="graphics"><option value="standard">Standard</option><option value="low">Low spec · EliteBook 840 G1</option></select></label>
       <label>Camera<select id="camera-device"><option value="">Default camera</option></select></label>
       <label>Gesture sensitivity<input id="sensitivity" type="range" min="0.75" max="1.30" step="0.05" value="1"></label>
-      <label>Lead hand<select id="lead"><option value="auto">Detect during calibration</option><option value="left">Left</option><option value="right">Right</option></select></label>
+      <label>Lead hand<select id="lead"><option value="auto">Auto</option><option value="left">Left</option><option value="right">Right</option></select></label>
       <label>Pose delegate<select id="delegate"><option value="CPU" selected>CPU</option><option value="auto">Auto (GPU with CPU fallback)</option><option value="GPU">GPU with CPU fallback</option></select></label>
       <label>Mirror camera preview<input id="mirror" type="checkbox" checked></label>
       <label>Performance overlay<input id="show-debug" type="checkbox"></label>
@@ -65,20 +65,20 @@ export function ui(root:HTMLElement) {
       if (!points.length || !video.videoWidth) { overlay.replaceChildren(); return }
       const aspect = video.videoWidth / video.videoHeight
       overlay.setAttribute('viewBox',`0 0 ${100*aspect} 100`)
-      const joints = [11,12,13,14,15,16,23,24,25,26,27,28]
-      const dots = joints.flatMap(index=>{
-        const point = points[index]
-        if (!point || (point.visibility ?? 0) < .45) return []
-        const dot = document.createElementNS('http://www.w3.org/2000/svg','circle')
-        dot.setAttribute('cx',String(point.x*100*aspect))
-        dot.setAttribute('cy',String(point.y*100))
-        dot.setAttribute('r','1')
-        dot.setAttribute('fill','#a2e5be')
-        dot.setAttribute('stroke','#14261f')
-        dot.setAttribute('stroke-width','.35')
-        return [dot]
+      const lines = upperBodyLines.flatMap(([from,to])=>{
+        const a = points[from], b = points[to]
+        if (!visibleUpperJoint(a) || !visibleUpperJoint(b)) return []
+        const line = document.createElementNS('http://www.w3.org/2000/svg','line')
+        line.setAttribute('x1',String(a.x*100*aspect))
+        line.setAttribute('y1',String(a.y*100))
+        line.setAttribute('x2',String(b.x*100*aspect))
+        line.setAttribute('y2',String(b.y*100))
+        line.setAttribute('stroke','#9df3be')
+        line.setAttribute('stroke-width','1')
+        line.setAttribute('stroke-linecap','round')
+        return [line]
       })
-      overlay.replaceChildren(...dots)
+      overlay.replaceChildren(...lines)
     },
     stage:get('stage'), video:get<HTMLVideoElement>('camera'), dialog:get<HTMLDialogElement>('preferences'),
     difficulty:()=>get<HTMLSelectElement>('difficulty').value as Difficulty,
