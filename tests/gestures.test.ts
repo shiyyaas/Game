@@ -172,3 +172,40 @@ test('easy mode moves with a small shoulder shift and guards with one raised han
     assert.equal(action(events),expected)
   }
 })
+
+test('easy punch uses elbow opening when the camera reports little depth change',()=>{
+  const detector = new Gestures()
+  for(const at of [0,50,100]) assert.deepEqual(detector.process({points:neutral(),at,aspect:4/3}),[])
+  const points = neutral()
+  move(points,13,{x:.51,y:.37})
+  move(points,15,{x:.44,y:.39})
+  assert.equal(action(detector.process({points,at:170,aspect:4/3})),'jab')
+  for(const at of [205,240,300,375,450])
+    assert.deepEqual(detector.process({points,at,aspect:4/3}),[])
+})
+
+test('easy punch can accumulate small forward steps over irregular frame intervals',()=>{
+  const detector = new Gestures()
+  for(const at of [0,50,100]) assert.deepEqual(detector.process({points:neutral(),at,aspect:4/3}),[])
+  const step = (at:number,z:number) => {
+    const points = neutral()
+    move(points,15,{z})
+    return detector.process({points,at,aspect:4/3})
+  }
+  assert.deepEqual(step(139,-.076),[])
+  assert.deepEqual(step(178,-.084),[])
+  assert.equal(action(step(213,-.094)),'jab')
+})
+
+test('easy mode ignores slow reaches and moving the whole upper body sideways',()=>{
+  const detector = new Gestures()
+  let at = 0
+  for (const progress of [0,0,0,.1,.2,.3,.4,.5,.6,.7,.8,.9,1]) {
+    const points = neutral()
+    move(points,13,{x:.61-progress*.10,y:.46-progress*.09})
+    move(points,15,{x:.59-progress*.15})
+    for(const i of [11,12,13,14,15,16]) points[i].x += progress*.05
+    const events = detector.process({points,at:at+=120,aspect:4/3})
+    assert.ok(events.every(event=>event.action !== 'jab'))
+  }
+})

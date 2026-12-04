@@ -26,7 +26,7 @@ To deploy, serve `dist/` over HTTPS and use the response headers in [public/_hea
 
 ## Controls
 
-Webcam opens in **Easy** mode. Punch forward with either hand, raise one hand to block, shift left or right to move, and lower your shoulders to duck. Select **Settings → Webcam controls → Detailed** for the full gesture mapping below. Keyboard controls work in both modes.
+Webcam opens in **Easy** mode. Throw a short punch with either hand, raise one hand to block, shift left or right to move, and lower your shoulders to duck. Select **Settings → Webcam controls → Detailed** for the full gesture mapping below. Keyboard controls work in both modes.
 
 | Action | Keyboard | Webcam |
 |---|---|---|
@@ -54,7 +54,7 @@ For webcam play, click **Webcam** and allow access. Green lines connect visible 
 - [Combat](src/combat.ts) runs at 60 fixed simulation steps per second and owns move phases, hit tests, guard, damage, the timer, combo recognition, and results. Each swing can connect once per active window. Keyboard and webcam pass timestamped action events into this same simulation. A slow frame may run several fixed steps. Backgrounding the tab pauses the round.
 - The bot chooses movement, defense, and attacks from fighter spacing and a decision timer. Rookie, Contender, and Champion use different attack pools, decision cadence, defense frequency, and movement speed. The AI has no access to keyboard state, pose, or pending player actions.
 - [Webcam](src/webcam.ts) transfers a single frame into a [module worker](src/pose-worker.ts) running MediaPipe Pose Landmarker Lite in VIDEO mode. Busy frames are skipped. Results older than 320 ms cannot trigger actions. Results up to 650 ms old can still update the preview and tracking status. CPU is the default delegate. GPU mode falls back to CPU on delegate errors, unresponsive inference, or repeated late results. A generation check rejects messages from closed camera sessions.
-- [Gestures](src/gestures.ts) uses arm geometry, depth, and velocity with an independent motion history for each arm. Returning to neutral re-arms that arm. A hidden joint only interrupts actions that rely on it. No temporal classifier or training dataset is included.
+- [Gestures](src/gestures.ts) uses arm geometry, depth, and velocity with an independent motion history for each arm. Easy mode recognizes forward wrist travel over a short time window and can also use elbow extension seen from the side. Returning to neutral re-arms that arm. A hidden joint only interrupts actions that rely on it. No temporal classifier or training dataset is included.
 - [Rendering](src/render.ts) uses independently posed Three.js meshes. The [UI](src/ui.ts) reflects the simulation state. The local app can still accept keyboard input and show match state if WebGL initialization fails, though the 3D presentation requires WebGL 2.
 
 ## Assets and references

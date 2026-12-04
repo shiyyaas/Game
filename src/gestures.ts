@@ -16,8 +16,50 @@ const midpoint = (a:Point,b:Point):Point => ({x:(a.x+b.x)/2,y:(a.y+b.y)/2,z:(a.z
 const clampScale = (scale:number) => Math.max(.075,Math.min(.6,scale))
 type Arm = {wrist:Point; elbow:Point; origin:'shoulder'|'elbow'; scale:number; inward:number}
 type Memory = {at:number; arms:(Arm|undefined)[]}
-const fresh = () => ({armed:false,quiet:0,chamberZ:undefined as number | undefined})
-type Gate = ReturnType<typeof fresh>
+type ArmSample = {at:number; wrist:Point; extension:number; alignment:number}
+type Gate = {armed:boolean; quiet:number; chamber?:ArmSample; history:ArmSample[]}
+const fresh = ():Gate => ({armed:false,quiet:0,history:[]})
+const PUNCH_WINDOW_MS = 210
+
+function easyPunch(gate:Gate, arm:Arm, at:number, threshold:number) {
+  const {wrist,elbow,origin} = arm
+  const forearmX = wrist.x-elbow.x, forearmY = wrist.y-elbow.y
+  const lengths = Math.hypot(elbow.x,elbow.y)*Math.hypot(forearmX,forearmY)
+  const alignment = lengths > .015 ? (elbow.x*forearmX+elbow.y*forearmY)/lengths : 0
+  const sample = {at,wrist,extension:Math.hypot(wrist.x,wrist.y),alignment}
+  const prior = gate.history.filter(frame=>at-frame.at <= PUNCH_WINDOW_MS)
+  const old = prior[prior.length-1]
+  gate.history = [...prior,sample]
+  if (!gate.armed) {
+    const quiet = old && distance(wrist,old.wrist)*1000/(at-old.at) < 1.5
+    const resting = gate.chamber
+      ? wrist.z >= gate.chamber.wrist.z-.085 && sample.extension <= gate.chamber.extension+.12
+      : wrist.z > (origin === 'shoulder' ? -.55 : -.46)
+    gate.quiet = quiet && resting && Math.abs(wrist.y)<.94 ? gate.quiet+1 : 0
+    if (gate.quiet >= 2) { gate.armed = true; gate.chamber = sample }
+    return 0
+  }
+  const chamber = gate.chamber!
+  if (Math.abs(wrist.y) >= .94) return 0
+  let strength = 0
+  for (const start of prior) {
+    const seconds = (at-start.at)/1000
+    const forward = start.wrist.z-wrist.z
+    const sideways = Math.abs(wrist.x-start.wrist.x)
+    const vertical = Math.abs(wrist.y-start.wrist.y)
+    if (chamber.wrist.z-wrist.z > .13*threshold && wrist.z < elbow.z-.09 &&
+        forward > Math.max(.07*threshold,sideways*.5,vertical*.6) && forward/seconds > .9*threshold)
+      strength = Math.max(strength,forward/seconds)
+    // A slightly sideways punch opens the elbow and increases reach in the image,
+    // even when the inferred depth barely changes.
+    const extension = sample.extension-start.extension
+    if (origin === 'shoulder' && alignment > .48 && alignment-chamber.alignment > .23 &&
+        sample.extension-chamber.extension > .18*threshold && extension > .10*threshold &&
+        extension/seconds > .95*threshold && sideways > vertical*.8)
+      strength = Math.max(strength,extension/seconds)
+  }
+  return strength
+}
 
 export class Gestures {
   sensitivity = 1
@@ -95,6 +137,12 @@ export class Gestures {
     this.previous = allowActions ? {at,arms} : undefined
     if (!allowActions || !recent) {
       this.hands = [fresh(),fresh()]
+      if (allowActions && this.controls === 'easy') {
+        for (const side of sides) {
+          const arm = arms[side]
+          if (arm) easyPunch(this.hands[side],arm,at,1/this.sensitivity)
+        }
+      }
       this.posture = undefined
       return []
     }
@@ -105,6 +153,11 @@ export class Gestures {
     const lead = this.leadArm === 'auto' ? this.handedness ?? 0 : this.leadArm === 'left' ? 0 : 1
     for (const side of sides) {
       const arm = arms[side], old = recent.arms[side]
+      if (easy && arm && !old) {
+        const hand = this.hands[side] = fresh()
+        easyPunch(hand,arm,at,threshold)
+        continue
+      }
       if (!arm || !old || arm.origin !== old.origin || arm.inward !== old.inward ||
           Math.abs(arm.scale-old.scale) > old.scale*.3) {
         this.hands[side] = fresh()
@@ -112,21 +165,14 @@ export class Gestures {
       }
       const {wrist,elbow,inward,origin} = arm
       const hand = this.hands[side]
+      if (easy) {
+        const strength = easyPunch(hand,arm,at,threshold)
+        if (strength) candidates.push({action:'jab',gate:hand,strength})
+        continue
+      }
       const dz = (old.wrist.z-wrist.z)/dt, dy = (old.wrist.y-wrist.y)/dt
       const dx = (wrist.x-old.wrist.x)*inward/dt
       const centered = origin === 'shoulder'
-      if (easy) {
-        const reach = centered ? .40 : .31
-        if (!hand.armed) {
-          const returnDepth = hand.chamberZ ?? -reach-.15
-          this.arm(hand,wrist.z > returnDepth-.04 && Math.abs(wrist.y)<.92 && Math.abs(dz)<1.8)
-          if (hand.armed) hand.chamberZ = wrist.z
-        }
-        if (hand.armed && wrist.z < -reach && wrist.z < elbow.z-.12 &&
-            (hand.chamberZ ?? wrist.z)-wrist.z > .16*threshold && dz > 1.15*threshold && dz > Math.abs(dx)*.6 && dz > Math.abs(dy)*.55 && Math.abs(wrist.y)<.92)
-          candidates.push({action:'jab',gate:hand,strength:dz/1.15})
-        continue
-      }
       this.arm(hand,wrist.z > (centered ? -.58 : -.42) && wrist.y > (centered ? -.48 : -.78) &&
         wrist.y < .69 && Math.abs(wrist.x)<.70 && Math.hypot(dx,dy,dz)<2.4)
       if (!hand.armed || wrist.y >= .69 || wrist.y <= -.83) continue
@@ -140,7 +186,7 @@ export class Gestures {
     }
     candidates.sort((a,b)=>b.strength-a.strength)
     if (candidates.length) {
-      for (const {gate} of candidates) { gate.armed = false; gate.quiet = 0 }
+      for (const {gate} of candidates) { gate.armed = false; gate.quiet = 0; gate.history = [] }
       const [best,other] = candidates
       if (at-this.lastAttack >= 225 && (!other || best.strength > other.strength*1.22)) {
         this.lastAttack = at
